@@ -24,3 +24,10 @@ clean:
 	cargo clean
 	rm -f kernel8.img
 	@echo "🧹 Workspace cleaned."
+
+run: build
+	# qemu-system-aarch64 -M raspi3b -kernel kernel8.img -serial stdio
+	qemu-system-aarch64 -M raspi3b -kernel kernel8.img -nographic
+
+run_headed: build
+	qemu-system-aarch64 -M raspi3b -kernel kernel8.img -serial stdio

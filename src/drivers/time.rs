@@ -10,21 +10,17 @@ const C2: usize = C1 + 0x4;
 const C3: usize = C2 + 0x4;
 
 pub fn get_system_timer() -> u64 {
-    let (h, l) = unsafe {
-        (
-            read_volatile(CLO as *const u32) as u64,
-            read_volatile(CHI as *const u32) as u64,
-        )
-    };
-    return h | (l << 32);
-}
+    unsafe {
+        loop {
+            let hi1 = read_volatile(CHI as *const u32);
+            let lo = read_volatile(CLO as *const u32);
+            let hi2 = read_volatile(CHI as *const u32);
 
-pub fn wait_sec(n: u64) {
-    wait_millis(n * 1000);
-}
-
-pub fn wait_millis(n: u64) {
-    wait_microsec(n * 1000);
+            if hi1 == hi2 {
+                return ((hi1 as u64) << 32) | (lo as u64);
+            }
+        }
+    }
 }
 
 pub fn wait_microsec(n: u64) {
@@ -34,8 +30,15 @@ pub fn wait_microsec(n: u64) {
         panic!("system time not working");
     }
 
-    while get_system_timer() - t < n {
-        // makes the cpu optimize
+    while get_system_timer().wrapping_sub(t) < n {
         core::hint::spin_loop();
     }
+}
+
+pub fn wait_sec(n: u64) {
+    wait_millis(n * 1000);
+}
+
+pub fn wait_millis(n: u64) {
+    wait_microsec(n * 1000);
 }

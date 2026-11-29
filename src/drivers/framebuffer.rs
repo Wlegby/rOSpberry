@@ -1,9 +1,10 @@
 use crate::{bsp::bus_to_phys, drivers::mailbox::*};
-use core::ptr::write_volatile;
+use core::ptr::{read_volatile, write_volatile};
 
 pub const MBOX_REQUEST: u32 = 0;
 
 // tags for setting settings
+pub const TAG_SET_PIXEL_ORDER: u32 = 0x00048006;
 pub const TAG_SET_PHY_WH: u32 = 0x00048003;
 pub const TAG_SET_VIRT_WH: u32 = 0x00048004;
 pub const TAG_SET_DEPTH: u32 = 0x00048005;
@@ -33,7 +34,7 @@ impl FrameBuffer {
 
     pub fn init(&mut self) -> Result<(), &'static str> {
         let mut mbox: MboxBuffer = MboxBuffer::new();
-        mbox.buffer[0] = 35 * 4; // buffer size
+        mbox.buffer[0] = 30 * 4; // buffer size
         mbox.buffer[1] = MBOX_REQUEST; // 0 for this is a request
 
         // set physical height / width
@@ -57,27 +58,37 @@ impl FrameBuffer {
         mbox.buffer[14] = 4;
         mbox.buffer[15] = self.depth; // 32 bits per pixel (RGB+Alpha)
 
-        // allocate buffer
-        mbox.buffer[16] = TAG_ALLOC_BUFFER;
-        mbox.buffer[17] = 8;
-        mbox.buffer[18] = 8;
-        mbox.buffer[19] = 16; // Alignment requirement
-        mbox.buffer[20] = 0; // The GPU will write the base address here
+        // pixel order: 0 = BGR, 1 = RGB
+        mbox.buffer[16] = TAG_SET_PIXEL_ORDER;
+        mbox.buffer[17] = 4;
+        mbox.buffer[18] = 4;
+        mbox.buffer[19] = 0; // BGR (matches 0x00RRGGBB on little-endian)
 
-        // get pitch (bytes per line)
-        mbox.buffer[21] = TAG_GET_PITCH;
-        mbox.buffer[22] = 4;
-        mbox.buffer[23] = 4;
-        mbox.buffer[24] = 0; // GPU will write length here
+        // allocate buffer (shifted by +4)
+        mbox.buffer[20] = TAG_ALLOC_BUFFER;
+        mbox.buffer[21] = 8;
+        mbox.buffer[22] = 8;
+        mbox.buffer[23] = 16;
+        mbox.buffer[24] = 0;
 
-        mbox.buffer[25] = TAG_LAST; // End tag
+        // get pitch (shifted by +4)
+        mbox.buffer[25] = TAG_GET_PITCH;
+        mbox.buffer[26] = 4;
+        mbox.buffer[27] = 4;
+        mbox.buffer[28] = 0;
+
+        mbox.buffer[29] = TAG_LAST;
 
         // call the mailbox channel 8
         if mbox.call(MBOX_CHANNEL) {
             // if it successes read the data from the gpu
-            let fb_address = bus_to_phys(mbox.buffer[19]);
-            let fb_size = mbox.buffer[20];
-            let pitch = mbox.buffer[24];
+            let fb_address = bus_to_phys(unsafe { core::ptr::read_volatile(&mbox.buffer[23]) });
+            let fb_size = unsafe { core::ptr::read_volatile(&mbox.buffer[24]) };
+            let pitch = unsafe { core::ptr::read_volatile(&mbox.buffer[28]) };
+
+            if fb_address == 0 {
+                return Err("GPU returned null framebuffer address");
+            }
 
             self.pitch = pitch;
             self.address = fb_address;
@@ -107,7 +118,7 @@ impl FrameBuffer {
 
     pub fn draw_pixel(&self, x: u32, y: u32, color: u32) {
         // 1024x768 is our max resolution
-        if x >= 1024 || y >= 768 {
+        if x >= self.width || y >= self.height {
             return;
         }
 

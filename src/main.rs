@@ -21,46 +21,37 @@ use drivers::framebuffer::FrameBuffer;
 
 use crate::dbg::fail;
 use crate::dbg::success;
+use crate::drivers::time::wait_sec;
+use crate::drivers::uart::Uart;
 
 static LOGO: &[u8] = include_bytes!("logo.raw");
 
 #[unsafe(no_mangle)]
 pub extern "C" fn kmain() -> ! {
-
     loop {}
 }
 
 
+use core::fmt::Write;
+
 #[panic_handler]
-fn panic(_info: &PanicInfo) -> ! {
-    // Turn on the pin 21
+fn panic(info: &PanicInfo) -> ! {
+
+    let _ = writeln!(Uart, "\nKERNEL PANIC:\n{}", info);
+
     gpio::setup(21, gpio::Modes::Output);
     gpio::output(21, true);
 
-    let mut framebuff = FrameBuffer::new(1024, 768, 32); 
-
-    let response = framebuff.init();
-
-    if let Err(_) = response {
-        panic!();
+    let mut fb = FrameBuffer::new(1024, 768, 32);
+    if fb.init().is_ok() {
+        fb.clear();
+        if let Some(mut console) = Console::init(fb) {
+            let _ = writeln!(console, "KERNEL PANIC:\n{}", info);
+            loop {}
+        }
     }
 
-    let c = Console::init(framebuff);
-    let mut console = match c {
-        Some(c) => c,
-        None => {
-            dbg::fail();
-            panic!();
-        }
-    };
-
-    let mut text = StringInner::new();
-    text.push_str(_info.message().as_str().unwrap());
-    text.push('\n');
-    text.push_str(_info.location().unwrap().file());
-
-    console.print(text);
-
+    dbg::fail();
     loop {}
 }
 

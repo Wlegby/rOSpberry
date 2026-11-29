@@ -10,6 +10,7 @@ const GPLEV0: usize = GPIO_BASE + 0x34;
 pub enum Modes {
     Input,
     Output,
+    Alt0,
 }
 
 impl Modes {
@@ -17,6 +18,7 @@ impl Modes {
         match self {
             Self::Input => 0,
             Self::Output => 1,
+            Self::Alt0 => 0b100,
         }
     }
 }

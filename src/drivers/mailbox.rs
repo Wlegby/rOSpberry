@@ -1,5 +1,8 @@
 use crate::bsp::memory::MMIO_BASE;
-use core::ptr::{read_volatile, write_volatile};
+use core::{
+    ptr::{read_volatile, write_volatile},
+    sync::atomic::compiler_fence,
+};
 
 const VIDEOCORE_MAILBOX: usize = MMIO_BASE + 0xB880;
 const MBOX_READ: usize = VIDEOCORE_MAILBOX; // We get message from GPU here
@@ -61,15 +64,17 @@ impl MboxBuffer {
     }
 
     // gives the gpu the pointer to the data with the channel
-    pub fn call(&self, channel: u8) -> bool {
+    pub fn call(&mut self, channel: u8) -> bool {
         let buf_ptr = self.buffer.as_ptr() as u32;
 
+        compiler_fence(core::sync::atomic::Ordering::SeqCst);
         // writes the pointer to the mailbox
         mailbox_write(channel, buf_ptr);
         // waits for the response from the gpu
         mailbox_read(channel);
+        compiler_fence(core::sync::atomic::Ordering::SeqCst);
 
         // checks if the gpu wrote successfull into the second slot of the buffer
-        self.buffer[1] == 0x8000_0000
+        unsafe { read_volatile(&self.buffer[1]) == 0x8000_0000 }
     }
 }
