@@ -28,7 +28,17 @@ static LOGO: &[u8] = include_bytes!("logo.raw");
 
 #[unsafe(no_mangle)]
 pub extern "C" fn kmain() -> ! {
-    loop {}
+
+    let mut f = FrameBuffer::new(1024, 768, 32);
+    if f.init().is_err() {
+        panic!("Fahhhh, framebuffer failed initting");
+    }
+
+    f.draw_image(512, 512, LOGO);
+
+    loop {
+        wait_sec(1);
+    }
 }
 
 
